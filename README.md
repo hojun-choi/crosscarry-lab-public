@@ -122,6 +122,24 @@
 
 ---
 
+## 실행 가능한 핵심 백엔드 코어 (Zero-Dependency Go)
+
+실제 매매 전략 파라미터와 거래소 키는 제외하고, 다중 거래소 동시 실행을 지탱하는
+핵심 시스템 엔지니어링 패키지와 레이스 테스트를 공개합니다.
+
+- `internal/platform/exchange/binance`: HTTP 메서드(GET/POST/DELETE) 공통 전송 경계 쿨다운, 비차단 원자적 서버 시각 캐시(`ServerTimeSync`), `-1015` 계정 주문 한도 분리, HMAC 서명 및 8개 테스트 스위트
+- `internal/platform/ratelimit`: 엔드포인트 + 거래소 합산 이중 풀 원자적 예약 및 동적 용량 갱신
+- `internal/platform/privatebudget`: 단일 액터 기반 다중 레그 주문 예산 번들 예약(`ReserveBundle`)
+- `internal/platform/exchange/scopelimiter`: 거래소별 한도 축(IP·계정·UID·주소) 분리 유한 쿨다운
+- `internal/platform/exchange/cooldown`: 단조 증가 유한 쿨다운, 라이프사이클 추적 및 배타적 진입 게이트
+- `internal/platform/privateerror`: 거래소 서명 에러 시크릿/원문 정제(Redaction)
+- `internal/hedge/ledger`: RFC 8785(JCS) 정규 직렬화 및 부동소수점 금지 검증
+- `docs/adr/`: 의도적 비복원·Fail-Closed 원칙(ADR-001) 및 전송·레이트 리밋·쿨다운 설계(ADR-002)
+
+```bash
+go test -race -count=1 ./...
+```
+
 ## 기술 스택
 
 | 영역 | 기술 | 선택 이유 |
