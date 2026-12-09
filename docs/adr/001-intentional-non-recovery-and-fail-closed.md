@@ -1,7 +1,7 @@
 # ADR-001: 의도적 비복원(Intentional Non-Recovery)과 Fail-Closed 원칙
 
 ## 배경
-단일 Go 프로세스에서 Listing(신규 상장), Hedge, Kimchi, Funding 4개 전략을
+단일 Go 프로세스에서 Listing(신규 상장), Hedge, Kimchi(차익), Funding 4개 전략을
 운용하면서 프로세스 크래시·네트워크 단절·저장소 일시 장애 시 자동 복구를 어디까지
 허용할지 결정해야 했다.
 
