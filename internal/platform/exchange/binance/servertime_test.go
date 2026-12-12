@@ -71,7 +71,7 @@ func newSyncAgainst(srv *httptest.Server) *ServerTimeSync {
 	return NewServerTimeSync(c, ServerTimeSyncOptions{Clock: fixedLocalClock()})
 }
 
-// --- 1. successful spot refresh stores the offset (no live API) ---
+// --- successful spot refresh stores the offset (no live API) ---
 
 func TestRefreshSpotStoresOffset(t *testing.T) {
 	ts := newTimeServer()
@@ -104,7 +104,7 @@ func TestRefreshSpotStoresOffset(t *testing.T) {
 	}
 }
 
-// --- 2. successful futures refresh stores the offset ---
+// --- successful futures refresh stores the offset ---
 
 func TestRefreshFuturesStoresOffset(t *testing.T) {
 	ts := newTimeServer()
@@ -129,7 +129,7 @@ func TestRefreshFuturesStoresOffset(t *testing.T) {
 	}
 }
 
-// --- 3. getters return local time + offset, and zero offset before any sync ---
+// --- getters return local time + offset, and zero offset before any sync ---
 
 func TestGetterFallsBackToLocalBeforeSync(t *testing.T) {
 	ts := newTimeServer()
@@ -153,7 +153,7 @@ func TestGetterFallsBackToLocalBeforeSync(t *testing.T) {
 	}
 }
 
-// --- 4. refresh failure keeps the previous offset ---
+// --- refresh failure keeps the previous offset ---
 
 func TestRefreshFailureKeepsPreviousOffset(t *testing.T) {
 	ts := newTimeServer()
@@ -189,8 +189,6 @@ func TestRefreshFailureKeepsPreviousOffset(t *testing.T) {
 	}
 }
 
-// --- 4b. spot/futures failure independence (Phase A D-5/E-5 audit gap) ---
-//
 // The two products refresh independently (servertime.go Start doc): a FAILING
 // spot endpoint must not prevent a successful futures refresh, and the failed
 // product's state must be untouched by the other's success.
@@ -226,7 +224,7 @@ func TestSpotFailureDoesNotBlockFuturesRefresh(t *testing.T) {
 	}
 }
 
-// --- 5. invalid JSON returns an error and does not corrupt the offset ---
+// --- invalid JSON returns an error and does not corrupt the offset ---
 
 func TestRefreshInvalidJSON(t *testing.T) {
 	ts := newTimeServer()
@@ -243,7 +241,7 @@ func TestRefreshInvalidJSON(t *testing.T) {
 	}
 }
 
-// --- 5b. non-positive serverTime is rejected and leaves the offset unchanged ---
+// --- non-positive serverTime is rejected and leaves the offset unchanged ---
 
 func TestRefreshNonPositiveServerTime(t *testing.T) {
 	ts := newTimeServer()
@@ -261,7 +259,7 @@ func TestRefreshNonPositiveServerTime(t *testing.T) {
 	}
 }
 
-// --- 6. concurrent getters + refreshes are race-free (run under -race) ---
+// --- concurrent getters + refreshes are race-free (run under -race) ---
 
 func TestConcurrentGettersNoRace(t *testing.T) {
 	ts := newTimeServer()
@@ -322,7 +320,7 @@ func TestConcurrentGettersNoRace(t *testing.T) {
 	}
 }
 
-// --- 7. Start warms the cache and cancels cleanly ---
+// --- Start warms the cache and cancels cleanly ---
 
 func TestStartWarmsAndCancels(t *testing.T) {
 	ts := newTimeServer()
@@ -359,7 +357,7 @@ func TestStartWarmsAndCancels(t *testing.T) {
 	}
 }
 
-// --- 8. nil client fails fast rather than panicking ---
+// --- nil client fails fast rather than panicking ---
 
 func TestRefreshNilClient(t *testing.T) {
 	s := NewServerTimeSync(nil, ServerTimeSyncOptions{Clock: fixedLocalClock()})
@@ -371,7 +369,7 @@ func TestRefreshNilClient(t *testing.T) {
 	}
 }
 
-// --- 9. round-trip correction, slow-sample rejection, and retry ---
+// --- round-trip correction, slow-sample rejection, and retry ---
 //
 // The offset used to be `serverTime − localNowBeforeTheRequest`, so the ENTIRE
 // round trip was folded into it as pure error and stayed there for a full

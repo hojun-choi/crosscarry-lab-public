@@ -208,14 +208,15 @@ type reservation struct {
 // ownership; blocked background work is skipped when a later command can use
 // protected headroom, while FIFO order is retained among admissible requests.
 type Owner struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	clock     Clock
-	cooldown  func() (time.Duration, string)
-	requests  chan request
-	done      chan struct{}
-	startOnce sync.Once
-	closeOnce sync.Once
+	ctx          context.Context
+	cancel       context.CancelFunc
+	clock        Clock
+	cooldown     func() (time.Duration, string)
+	requests     chan request
+	wakeCanceled chan struct{}
+	done         chan struct{}
+	startOnce    sync.Once
+	closeOnce    sync.Once
 
 	aggregate         *window
 	endpoints         map[string]*window
@@ -241,6 +242,7 @@ func NewOwner(cfg Config) (*Owner, error) {
 	owner := &Owner{
 		ctx: ctx, cancel: cancel, clock: cfg.Clock, cooldown: cfg.CooldownRemaining,
 		requests:          make(chan request, cfg.QueueSize),
+		wakeCanceled:      make(chan struct{}, 1),
 		done:              make(chan struct{}),
 		aggregate:         &window{capacity: cfg.Aggregate.Capacity, span: cfg.Aggregate.Window},
 		endpoints:         make(map[string]*window, len(cfg.Endpoints)),
@@ -362,15 +364,19 @@ func (o *Owner) ReserveBundle(ctx context.Context, commandID string, claims []Bu
 	if err := o.enqueue(req); err != nil {
 		return nil, err
 	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			_ = o.enqueue(request{
-				ctx: context.Background(), kind: requestRelease, commandID: commandID,
-				class: ClassPriority, result: make(chan error, 1),
-			})
+	release := sync.OnceFunc(func() {
+		_ = o.enqueue(request{
+			ctx: context.Background(), kind: requestRelease, commandID: commandID,
+			class: ClassPriority, result: make(chan error, 1),
 		})
-	}, nil
+	})
+	// A cancellation can arrive while the actor is applying the reservation.
+	// Return the capacity before reporting cancellation to the caller.
+	if err := ctx.Err(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 func normalizeBundle(claims []BundleClaim) []BundleClaim {
@@ -424,7 +430,21 @@ func (o *Owner) enqueue(req request) error {
 	case <-o.ctx.Done():
 		return ErrClosed
 	case <-req.ctx.Done():
-		return req.ctx.Err()
+		if req.kind != requestReserve {
+			return req.ctx.Err()
+		}
+		// The actor owns this request now. Wake it if waiting for capacity,
+		// then settle the result so ReserveBundle cannot lose a live hold.
+		select {
+		case o.wakeCanceled <- struct{}{}:
+		default:
+		}
+		select {
+		case <-o.ctx.Done():
+			return ErrClosed
+		case err := <-req.result:
+			return err
+		}
 	case err := <-req.result:
 		return err
 	}
@@ -481,6 +501,8 @@ func (o *Owner) run() {
 		case req := <-o.requests:
 			cancel()
 			pending = append(pending, req)
+		case <-o.wakeCanceled:
+			cancel()
 		case <-waitDone:
 			cancel()
 		}

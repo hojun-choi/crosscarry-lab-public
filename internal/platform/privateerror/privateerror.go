@@ -91,14 +91,12 @@ func New(venue string, status int, body []byte) error {
 	}
 }
 
-// Summary returns the same allowlisted facts as New for storage in a
-// diagnostic field that historically held a raw response-body snippet.
+// Summary formats allowlisted response fields for diagnostic storage.
 func Summary(venue string, status int, body []byte) string {
 	return New(venue, status, body).Error()
 }
 
-// BodySummary is the status-independent safe replacement for legacy helpers
-// that returned a raw response-body snippet while the caller formatted status.
+// BodySummary omits the HTTP status for callers that format it separately.
 func BodySummary(venue string, body []byte) string {
 	code, message, decoded := Decode(venue, body)
 	parts := make([]string, 0, 3)
@@ -170,7 +168,7 @@ func Message(message string) string {
 
 // Text is a last-line sanitizer for errors crossing into logs, lifecycle
 // events, API DTOs, browser frames, or operator evidence. It preserves an
-// ordinary safe error, strips a legacy "body=..." suffix, redacts absolute
+// ordinary safe error, strips a "body=..." suffix, redacts absolute
 // URLs, and fail-closes any remaining sensitive/payload-like text.
 func Text(input string) string {
 	value := strings.Join(strings.Fields(strings.ToValidUTF8(input, "")), " ")

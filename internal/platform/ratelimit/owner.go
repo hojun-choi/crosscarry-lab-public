@@ -164,8 +164,7 @@ const DefaultCooldownFallback = 10 * time.Second
 // constructs one the INSTANT it classifies a triggering response
 // (403/429/retCode/errCode) and trips the shared Cooldown it wraps in the
 // SAME call — never a later refused call. Unwrap exposes both Err (the
-// venue's own unexported ErrVenueCooldown sentinel, for errors.Is
-// backward-compat) and Cause (the original triggering response error,
+// venue sentinel matched by errors.Is) and Cause (the triggering response error,
 // diagnostic only) via Go's multi-error Unwrap.
 type CooldownError struct {
 	// Venue is the venueCooldowns key ("bybit"/"okx"/"hyperliquid"/"binance").

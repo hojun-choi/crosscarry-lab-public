@@ -1,37 +1,27 @@
-# ADR-002: 중앙화된 WS/REST 소유권, 이중 풀 레이트 리밋, HTTP 전송 계층 쿨다운
+# ADR-002 · API 한도 예약과 장애 범위 분리
 
-## 배경
-6개 거래소(Upbit, Bithumb, Binance, Bybit, OKX, Hyperliquid)에 대해 4개 전략이
-단일 Go 프로세스 안에서 동시에 시세를 읽고 주문을 제출한다. 각 전략이 제각각
-REST/WS를 호출하거나 단순 로컬 sleep으로 레이트 리밋을 다루면 다음 문제가 발생한다.
+![주문 제한은 해당 계정에, IP 제한은 같은 IP를 사용하는 계정에 적용한다](../../assets/topics/limits.png)
 
-1. 중복 폴링으로 인한 429/418 IP 밴 및 스냅샷 불일치
-2. 두 다리(현물+선물) 주문 중 첫 다리만 체결되고 두 번째 다리가 레이트 리밋에 막히는 편측 노출
-3. 계정 주문 한도 초과(`-1015`)가 무관한 IP 조회까지 막아 포지션 확인 자체가 불가능해지는 사고
-4. 무기한 락/쿨다운으로 프로세스 재시작 없이는 복구되지 않는 운영 교착
+## 문제
 
-## 핵심 설계 결정
-1. **이중 풀 원자적 예약 (`internal/platform/ratelimit`)**:
-   엔드포인트 풀과 거래소 전체 합산 풀 양쪽에 여유가 있을 때만 두 자리를 한꺼번에
-   예약한다. 응답 헤더의 실제 사용량에 맞춰 용량을 동적으로 갱신하되, 비정상 응답으로
-   기존 예산 계약이 깨지지 않게 방어한다.
-2. **단일 액터 기반 사전 번들 예약 (`internal/platform/privatebudget`)**:
-   두 다리 주문을 보내기 전에 `ReserveBundle`로 명령이 사용할 모든 엔드포인트 예산을
-   원자적으로 선점한다. 확보 실패 시 아무 주문도 보내지 않으며, 배경 작업보다 사용자·주문
-   명령을 우선 처리하고 잠금을 쥔 채 I/O를 기다리지 않는다.
-3. **축(Scope)별 유한 쿨다운 (`internal/platform/exchange/scopelimiter`, `cooldown`)**:
-   - Binance(IP 가중치 vs 계정 주문 수), Bybit(UID vs IP 403), OKX(User-ID vs 서브계정 주문),
-     Hyperliquid(IP 가중치 vs 주소 예산) 등 거래소별 한도 축을 분리한다.
-   - 모든 쿨다운은 명시적 종료 시각을 가진 **유한 상태**이며, 단조 증가 규칙으로 뒤늦게
-     도착한 짧은 밴이 긴 밴을 덮어쓰지 못하게 막는다.
-4. **HTTP 전송 계층 일괄 게이트 & 주문 직전(Hot-Path) 경량화 (`internal/platform/exchange/binance`)**:
-   - `PublicCall` / `APIKeyCall` / `SignedCall` / `SignedOrderCall` 공통 실행 경계에서
-     I/O 직전에 공유 쿨다운을 검사하고 `429`/`418`/`403` 응답 시 공식 최소 밴 기한을 반영한다.
-   - `-1015` 계정 주문 한도는 `ErrOrderCountLimited`로 분리해 IP 쿨다운을 건드리지 않는다.
-   - 서명 타임스탬프는 매 주문마다 `/time` REST를 호출하지 않고 `ServerTimeSync`의
-     원자적 캐시에서 비차단으로 읽어 주문 직전 지연을 제거한다.
-   - 실패 응답은 `internal/platform/privateerror`로 시크릿·원문 페이로드를 정제한다.
+차익·신규 상장·헤지 기능이 한 프로세스에서 외부 API를 공유한다. 개별 호출마다 남은 한도를 확인하면 첫 요청이 성공한 뒤 다음 요청이 로컬 한도에서 거절될 수 있다. 요청마다 독립적으로 대기하면 같은 IP를 사용하는 다른 작업이 제한을 알지 못하고 계속 요청할 수 있다.
 
-## 검증
-위 핵심 패키지는 외부 의존성 없이 Go 표준 라이브러리만으로 격리 구현되어 있으며,
-`go test -race -count=1 ./...`로 동시성 경합과 경계 조건을 검증한다.
+## 결정
+
+| 범위 | 구현 | 검증 |
+|---|---|---|
+| 일반 요청 | [엔드포인트와 거래소 합산 한도](../../internal/platform/ratelimit/owner.go)를 함께 확인하고 두 한도를 한 번에 예약한다. | [한도 경합과 용량 변경](../../internal/platform/ratelimit/owner_test.go) |
+| 한 계정의 복수 요청 | [단일 고루틴](../../internal/platform/privatebudget/owner.go)이 예약·사용·반환을 순서대로 처리한다. 실제 네트워크 호출은 밖에서 수행한다. | [잔여량 부족과 예약 무효화](../../internal/platform/privatebudget/owner_test.go) |
+| 여러 계정에 걸친 작업 | [계정별 예산을 정렬된 순서로 예약](../../internal/platform/privatebudget/group.go)하며 중간 실패 시 역순으로 반환한다. | [부분 실패와 정리](../../internal/platform/privatebudget/group_test.go) |
+| 제한 응답 | [계정별 제한과 IP 제한](../../internal/platform/exchange/scopelimiter/scopelimiter.go)을 구분한다. 예를 들어 Binance의 `-1015`는 해당 계정의 주문 한도에 반영한다. | [계정 간 격리](../../internal/platform/exchange/scopelimiter/scopelimiter_test.go) |
+| 장애 복구 | [쿨다운 상태](../../internal/platform/exchange/cooldown/lifecycle.go)는 장애 전에 시작한 요청의 성공 응답으로 해제하지 않는다. | [지연된 HTTP 성공 응답](../../internal/platform/exchange/binance/binancehttp_test.go) |
+
+[전송 코드](../../internal/platform/exchange/binance/binance_rest_exec.go)는 요청 직전에 제한 상태를 확인한다. 서명에 쓰는 [서버 시각 차이](../../internal/platform/exchange/binance/servertime.go)는 백그라운드에서 갱신해 전송 때마다 별도 시각 조회가 필요 없도록 했다. 실패 응답은 [오류 정제 코드](../../internal/platform/privateerror/privateerror.go)를 거친다.
+
+## 대안과 한계
+
+여러 호출자가 잠금으로 예약 잔량을 직접 변경할 수도 있다. 한 고루틴에서 처리하면 용량 변경과 예약 취소의 순서를 같은 곳에서 관리할 수 있다. 대신 대기열 지연, 요청 취소, 종료 처리를 함께 검증해야 한다.
+
+한 예산 관리자 안의 예약은 원자적이다. 여러 관리자에 걸쳐 예약하는 동안에는 일부 자리가 일시적으로 점유된다. 예약에 성공해도 외부 서비스의 정책 변경, 다른 클라이언트의 요청, 전송 오류 등으로 실제 호출은 실패할 수 있다.
+
+[호출 예산 사례](../troubleshooting/request-budget.md) · [쿨다운 복구 사례](../troubleshooting/cooldown-recovery.md)

@@ -21,10 +21,10 @@ const (
 	ExchangeBithumb = "bithumb"
 	ExchangeBinance = "binance"
 
-	// MinCooldown preserves the pre-existing 429 floor. Venue-specific timed
+	// MinCooldown sets the minimum duration for HTTP 429. Venue-specific timed
 	// ban policies may use an exact documented duration instead.
 	MinCooldown = 60 * time.Second
-	// UpbitMalformed418Fallback is the plan-authorized fail-closed duration
+	// UpbitMalformed418Fallback is the fallback duration
 	// when an Upbit 418 does not carry usable timing.
 	UpbitMalformed418Fallback = 24 * time.Hour
 	// BinanceMinimumIPBan is Binance's documented shortest automatic IP ban.
@@ -158,8 +158,7 @@ func (g *Gate) admissionSlot(venue string) chan struct{} {
 
 // BeginExclusiveAdmission serializes one venue's request boundary so a
 // blocked response is classified before any later caller can pass the
-// pre-I/O check (classify-before-next-attempt — kept from the pre-B1 design;
-// it is serialization, not cooldown). Unrelated venues use different slots.
+// pre-I/O check. Unrelated venues use different slots.
 // The release func is idempotent.
 func (g *Gate) BeginExclusiveAdmission(venue string) (func(), error) {
 	slot := g.admissionSlot(venue)
@@ -278,7 +277,7 @@ func TripBithumbVenueWide(status int, reason, responseClass string) State {
 	return activeDefaultGate().TripBithumbVenueWide(status, reason, responseClass)
 }
 
-// TriggerCooldown preserves the prior duration API and 60-second floor.
+// TriggerCooldown applies a duration with a 60-second minimum.
 func TriggerCooldown(exchange string, d time.Duration, statusCode int, trigger string) {
 	if d < MinCooldown {
 		d = MinCooldown

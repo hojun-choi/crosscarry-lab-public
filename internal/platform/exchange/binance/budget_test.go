@@ -34,7 +34,7 @@ func usedWeightHdr(values map[string]string) http.Header {
 	return h
 }
 
-// --- 1. usage headers update the correct pool ---
+// --- usage headers update the correct pool ---
 
 func TestUsageHeadersUpdateCorrectPool(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -57,7 +57,7 @@ func TestUsageHeadersUpdateCorrectPool(t *testing.T) {
 	}
 }
 
-// --- 2. spot API IP and futures API IP state do not mix ---
+// --- spot API IP and futures API IP state do not mix ---
 
 func TestSpotAndFuturesIPDoNotMix(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -77,7 +77,7 @@ func TestSpotAndFuturesIPDoNotMix(t *testing.T) {
 	}
 }
 
-// --- 3. SAPI IP and SAPI UID state do not mix ---
+// --- SAPI IP and SAPI UID state do not mix ---
 
 func TestSAPIIPAndUIDDoNotMix(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -112,7 +112,7 @@ func TestSAPIIPAndUIDDoNotMix(t *testing.T) {
 	}
 }
 
-// --- 4. order-count state is independent from read-only weight pools ---
+// --- order-count state is independent from read-only weight pools ---
 
 func TestOrderCountIndependent(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -138,7 +138,7 @@ func TestOrderCountIndependent(t *testing.T) {
 	}
 }
 
-// --- 5/6/7. status-driven cooldowns trip the intended pool ---
+// --- status-driven cooldowns trip the intended pool ---
 
 func TestStatusCooldownsTripIntendedPool(t *testing.T) {
 	cases := []struct {
@@ -179,7 +179,7 @@ func TestStatusCooldownsTripIntendedPool(t *testing.T) {
 	}
 }
 
-// --- 8/9/10. Binance error-code cooldowns trip the intended pool ---
+// --- Binance error-code cooldowns trip the intended pool ---
 
 func TestErrorCodeCooldownsTripIntendedPool(t *testing.T) {
 	cases := []struct {
@@ -211,7 +211,7 @@ func TestErrorCodeCooldownsTripIntendedPool(t *testing.T) {
 	}
 }
 
-// --- 11. Retry-After seconds reflected ---
+// --- Retry-After seconds reflected ---
 
 func TestRetryAfterSecondsReflected(t *testing.T) {
 	clk := &fakeClock{t: baseTime}
@@ -231,7 +231,7 @@ func TestRetryAfterSecondsReflected(t *testing.T) {
 	}
 }
 
-// --- 12. Retry-After HTTP-date reflected ---
+// --- Retry-After HTTP-date reflected ---
 
 func TestRetryAfterHTTPDateReflected(t *testing.T) {
 	clk := &fakeClock{t: baseTime}
@@ -255,7 +255,7 @@ func TestRetryAfterHTTPDateReflected(t *testing.T) {
 	}
 }
 
-// --- 13. missing Retry-After uses the conservative fallback ---
+// --- missing Retry-After uses the conservative fallback ---
 
 func TestMissingRetryAfterFallback(t *testing.T) {
 	clk := &fakeClock{t: baseTime}
@@ -273,7 +273,7 @@ func TestMissingRetryAfterFallback(t *testing.T) {
 	}
 }
 
-// --- 14. 60-second floor: a short Retry-After is floored, raw value preserved ---
+// --- 60-second floor: a short Retry-After is floored, raw value preserved ---
 
 func TestSixtySecondFloor(t *testing.T) {
 	clk := &fakeClock{t: baseTime}
@@ -295,7 +295,7 @@ func TestSixtySecondFloor(t *testing.T) {
 	}
 }
 
-// --- 15. snapshot output cannot mutate internal owner state ---
+// --- snapshot output cannot mutate internal owner state ---
 
 func TestSnapshotIsIsolated(t *testing.T) {
 	clk := &fakeClock{t: baseTime}
@@ -325,7 +325,7 @@ func TestSnapshotIsIsolated(t *testing.T) {
 	}
 }
 
-// --- 16. deterministic clock makes active/expired checks stable ---
+// --- deterministic clock makes active/expired checks stable ---
 
 func TestDeterministicClockActiveExpired(t *testing.T) {
 	clk := &fakeClock{t: baseTime}
@@ -374,9 +374,7 @@ func TestCooldownNotShortened(t *testing.T) {
 	}
 }
 
-// === BudgetOwner follow-up cases ===
-
-// --- follow-up 1: Observe with a nil Result is a no-op and never panics ---
+// --- Observe with a nil Result is a no-op and never panics ---
 
 func TestObserveNilResultIsNoOp(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -388,7 +386,7 @@ func TestObserveNilResultIsNoOp(t *testing.T) {
 	}
 }
 
-// --- follow-up 2: a clean 2xx with no weight headers records no usage / no cooldown ---
+// --- a clean 2xx with no weight headers records no usage / no cooldown ---
 
 func TestObserveMissingWeightMetadataIsNoOp(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -407,7 +405,7 @@ func TestObserveMissingWeightMetadataIsNoOp(t *testing.T) {
 	}
 }
 
-// --- follow-up 3: empty / invalid weight metadata is handled safely ---
+// --- empty / invalid weight metadata is handled safely ---
 
 func TestObserveEmptyAndInvalidWeightMetadata(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -431,7 +429,7 @@ func TestObserveEmptyAndInvalidWeightMetadata(t *testing.T) {
 	}
 }
 
-// --- follow-up 3 (cont.): primaryInterval is deterministic ---
+// --- primaryInterval is deterministic ---
 
 func TestPrimaryIntervalDeterministic(t *testing.T) {
 	// The "1M" minute window always wins when present (the operational budget window).
@@ -445,7 +443,7 @@ func TestPrimaryIntervalDeterministic(t *testing.T) {
 	}
 }
 
-// --- follow-up 4: a retryable 5xx does NOT create cooldown state at this layer ---
+// --- a retryable 5xx does NOT create cooldown state at this layer ---
 
 func TestRetryable5xxDoesNotCreateCooldown(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)
@@ -468,7 +466,7 @@ func TestRetryable5xxDoesNotCreateCooldown(t *testing.T) {
 	}
 }
 
-// --- follow-up 5: a later LONGER signal extends the cooldown (companion to
+// --- a later LONGER signal extends the cooldown (companion to
 // TestCooldownNotShortened, which proves a shorter one never pulls it in) ---
 
 func TestCooldownExtendedByLongerSignal(t *testing.T) {
@@ -494,7 +492,7 @@ func TestCooldownExtendedByLongerSignal(t *testing.T) {
 	}
 }
 
-// --- follow-up 6: all five pools maintain fully independent usage + cooldown ---
+// --- all five pools maintain fully independent usage + cooldown ---
 
 func TestAllFivePoolsIndependent(t *testing.T) {
 	o := NewBudgetOwner((&fakeClock{t: baseTime}).now)

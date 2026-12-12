@@ -9,18 +9,8 @@ import (
 // BudgetOwner is the stateful per-pool cooldown / weight-budget state owner. It
 // consumes the metadata that Do already parses into a *Result (used weight,
 // order-count, SAPI IP/UID weight, cooldown signal, Retry-After) and maintains
-// per-pool usage and cooldown state across requests. It is a neutral leaf
-// component:
-//
-//   - It imports only the standard library and the existing binancehttp types
-//     in this package. It does NOT import app, venue runtime, collector runtime,
-//     Redis, server, harness, or forwarder code.
-//   - It is NOT wired into any runtime path. Nothing polls, sleeps, blocks, or
-//     mutates a request because of this state. The owner is for observability
-//     and future wiring only; it records signals and answers
-//     read-only questions ("is this pool cooling down at time T?").
-//   - It performs no I/O and no clock reads except through an injectable clock,
-//     so tests drive it deterministically.
+// per-pool usage and cooldown state across requests. Observations update
+// counters and deadlines only. Admission decisions belong to the caller.
 //
 // The five pools (WeightPool: PoolSpotIP / PoolFuturesIP / PoolSAPIIP /
 // PoolSAPIUID / PoolOrderCount) are distinct counters: /api/* IP and /sapi/* IP

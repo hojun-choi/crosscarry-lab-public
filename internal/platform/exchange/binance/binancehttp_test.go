@@ -169,7 +169,7 @@ func respWith(status int, hdr http.Header, body string) *http.Response {
 	}
 }
 
-// --- 1. successful public GET with JSON decode ---
+// --- successful public GET with JSON decode ---
 
 func TestDoJSONSuccessDecodesBody(t *testing.T) {
 	const payload = `{"timezone":"UTC","serverTime":123,"symbols":[{"symbol":"BTCUSDT"}]}`
@@ -207,7 +207,7 @@ func TestDoJSONSuccessDecodesBody(t *testing.T) {
 	}
 }
 
-// --- 2. non-2xx returns a safe bounded summary and does NOT read whole body ---
+// --- non-2xx returns a safe bounded summary and does NOT read whole body ---
 
 type countingReader struct {
 	r io.Reader
@@ -247,7 +247,7 @@ func TestNon2xxBodyIsBoundedAndNotFullyRead(t *testing.T) {
 	}
 }
 
-// --- 3. Binance {"code","msg"} envelope parsed ---
+// --- Binance {"code","msg"} envelope parsed ---
 
 func TestBinanceErrorEnvelopeParsed(t *testing.T) {
 	c := clientWith(func(*http.Request) (*http.Response, error) {
@@ -262,7 +262,7 @@ func TestBinanceErrorEnvelopeParsed(t *testing.T) {
 	}
 }
 
-// --- 4. 429 with Retry-After ⇒ cooldown with parsed duration ---
+// --- 429 with Retry-After ⇒ cooldown with parsed duration ---
 
 func Test429WithRetryAfter(t *testing.T) {
 	h := http.Header{}
@@ -285,7 +285,7 @@ func Test429WithRetryAfter(t *testing.T) {
 	}
 }
 
-// --- 5. 429 without Retry-After ⇒ cooldown with fallback-required flag ---
+// --- 429 without Retry-After ⇒ cooldown with fallback-required flag ---
 
 func Test429WithoutRetryAfter(t *testing.T) {
 	c := clientWith(func(*http.Request) (*http.Response, error) {
@@ -303,7 +303,7 @@ func Test429WithoutRetryAfter(t *testing.T) {
 	}
 }
 
-// --- 6. 418 ⇒ ban/cooldown ---
+// --- 418 ⇒ ban/cooldown ---
 
 func Test418IPBan(t *testing.T) {
 	c := clientWith(func(*http.Request) (*http.Response, error) {
@@ -315,10 +315,8 @@ func Test418IPBan(t *testing.T) {
 	}
 }
 
-// TestPublicCall418UsesInjectedSharedCooldown is the Core-level regression for
-// the Whole-Audit-2 defect. The real PublicCall path must trip the injected
-// app owner (not the legacy package singleton), enforce the official two-minute
-// floor with no timing, and reject subsequent I/O until fake-clock expiry.
+// A 418 without timing blocks subsequent calls through the injected
+// cooldown until the two-minute minimum expires.
 func TestPublicCall418UsesInjectedSharedCooldown(t *testing.T) {
 	exchangecooldown.ResetForTest(exchangecooldown.ExchangeBinance)
 	t.Cleanup(func() { exchangecooldown.ResetForTest(exchangecooldown.ExchangeBinance) })
@@ -515,7 +513,7 @@ func TestServerTime429PreservesExistingFloor(t *testing.T) {
 	}
 }
 
-// --- 7. 403 WAF-like classified separately ---
+// --- 403 WAF-like classified separately ---
 
 func Test403WAFForbidden(t *testing.T) {
 	c := clientWith(func(*http.Request) (*http.Response, error) {
@@ -530,7 +528,7 @@ func Test403WAFForbidden(t *testing.T) {
 	}
 }
 
-// --- 8/9/10. error-code classification (-1003 / -1015 / -1008) ---
+// --- error-code classification (-1003 / -1015 / -1008) ---
 
 func TestErrorCodeClassification(t *testing.T) {
 	cases := []struct {
@@ -574,7 +572,7 @@ func Test5xxRetryable(t *testing.T) {
 	}
 }
 
-// --- 11/12/13/14. rate-limit header parsing ---
+// --- rate-limit header parsing ---
 
 func TestWeightHeaderParsing(t *testing.T) {
 	h := http.Header{}
@@ -615,7 +613,7 @@ func TestSAPIWeightAbsentNotPresent(t *testing.T) {
 	}
 }
 
-// --- 15. context cancellation respected ---
+// --- context cancellation respected ---
 
 func TestContextCancellationRespected(t *testing.T) {
 	c := clientWith(func(req *http.Request) (*http.Response, error) {
@@ -630,7 +628,7 @@ func TestContextCancellationRespected(t *testing.T) {
 	}
 }
 
-// --- 16. no global client: requests flow through the injected client ---
+// --- no global client: requests flow through the injected client ---
 
 func TestInjectedClientIsUsedNoGlobal(t *testing.T) {
 	calls := 0
@@ -655,7 +653,7 @@ func TestInjectedClientIsUsedNoGlobal(t *testing.T) {
 	}
 }
 
-// --- 17. request metadata carries the pool, host, query, signed/mutation flags ---
+// --- request metadata carries the pool, host, query, signed/mutation flags ---
 
 func TestRequestMetadataCarriesPoolAndHost(t *testing.T) {
 	// pool is pure metadata the caller owns; the helper never rewrites it.

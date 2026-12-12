@@ -206,8 +206,7 @@ func (c *Client) signedCall(ctx context.Context, product Product, method, path s
 // it is the refusal to invent a number we have not read. Every SAPI path is in
 // that group today.
 func binancePrivateRequestCost(product Product, method, path string) int {
-	// Legacy/table probe: every historical caller of this helper tested the
-	// single-symbol form. Actual requests use the parameter-aware function below.
+	// Test the single-symbol weights. Requests use the parameter-aware helper.
 	return binancePrivateRequestCostWithParams(product, method, path, url.Values{"symbol": {"_single_symbol_"}})
 }
 
@@ -371,8 +370,7 @@ func (c *Client) executeClassified(ctx context.Context, product Product, method,
 			c.observeRESTFailure(product, req.URL.Path, "signed-call", cdErr)
 			return respBody, status, cdErr
 		}
-		// Backward-compatible isolation path for callers outside App composition.
-		// Production injects SharedCooldown and never reaches this global owner.
+		// Isolated clients without SharedCooldown use the process-wide gate.
 		cooldown.TriggerCooldown(cooldown.ExchangeBinance, cooldown.CooldownFrom(resp, status), status, "binance-rate-limit-or-waf-status")
 		return respBody, status, cooldown.CheckCooldown(cooldown.ExchangeBinance)
 	}
@@ -406,8 +404,7 @@ func orderCountRetryDeadline(now time.Time, header http.Header) time.Time {
 	return now.Add(time.Second)
 }
 
-// checkExecutionCooldown enforces the injected app owner before network I/O.
-// A configured production Core never consults the legacy process singleton.
+// checkExecutionCooldown prefers the injected cooldown over the process-wide gate.
 func (c *Client) checkExecutionCooldown() error {
 	if c.sharedCooldown != nil {
 		return c.checkSharedCooldown()
@@ -417,8 +414,7 @@ func (c *Client) checkExecutionCooldown() error {
 
 // checkSharedCooldown is the common pre-I/O admission gate for both transport
 // surfaces on Client: the production PublicCall executor and Do/DoJSON (used by
-// server-time synchronization). It intentionally does nothing when no owner is
-// injected so isolated legacy helpers do not acquire a second global owner.
+// server-time synchronization). Without an injected owner this check is a no-op.
 func (c *Client) checkSharedCooldown() error {
 	if c.sharedCooldown == nil {
 		return nil

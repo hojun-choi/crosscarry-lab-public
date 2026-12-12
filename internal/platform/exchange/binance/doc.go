@@ -12,6 +12,4 @@
 // BudgetOwner, non-2xx classification/response parsing, and the
 // BookTickerEntry/BookTickerSink seam. Sentinel error texts keep their
 // "binancehttp:" prefix for compatibility.
-//
-// Import surface: stdlib + internal/platform/exchange/cooldown only.
 package binance

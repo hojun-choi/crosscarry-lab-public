@@ -15,7 +15,7 @@ func fixedClock(at time.Time) Clock {
 	return func() time.Time { return at }
 }
 
-// --- A. HMAC-SHA256 signing: known vector + determinism ---
+// --- HMAC-SHA256 signing: known vector + determinism ---
 
 // TestSignHMACSHA256KnownVector pins the helper to a fixed (secret, payload) and
 // the HMAC-SHA256 digest independently verified with `openssl dgst -sha256
@@ -53,7 +53,7 @@ func TestSignHMACSHA256Deterministic(t *testing.T) {
 	}
 }
 
-// --- B / F / G. Query signing: signature appended last, params preserved ---
+// --- Query signing: signature appended last, params preserved ---
 
 func TestPrepareSignedQueryAppendsSignatureAfterPayload(t *testing.T) {
 	secret := []byte("fake-secret-value")
@@ -117,7 +117,7 @@ func TestPrepareSignedQueryDeterministicAndPure(t *testing.T) {
 	}
 }
 
-// --- D. recvWindow: included only when requested ---
+// --- recvWindow: included only when requested ---
 
 func TestPrepareSignedQueryRecvWindow(t *testing.T) {
 	secret := []byte("fake-secret-value")
@@ -142,7 +142,7 @@ func TestPrepareSignedQueryRecvWindow(t *testing.T) {
 	}
 }
 
-// --- H. Empty query: deterministic, timestamp-only payload ---
+// --- Empty query: deterministic, timestamp-only payload ---
 
 func TestPrepareSignedQueryEmptyQuery(t *testing.T) {
 	secret := []byte("fake-secret-value")
@@ -164,7 +164,7 @@ func TestPrepareSignedQueryEmptyQuery(t *testing.T) {
 	}
 }
 
-// --- B (raw). SignRawQuery signs an explicit canonical payload verbatim ---
+// --- SignRawQuery signs an explicit canonical payload verbatim ---
 
 func TestSignRawQuery(t *testing.T) {
 	secret := []byte("fake-secret-value")
@@ -185,7 +185,7 @@ func TestSignRawQuery(t *testing.T) {
 	}
 }
 
-// --- I. Secret is explicit; empty secret rejected, never sourced implicitly ---
+// --- Secret is explicit; empty secret rejected, never sourced implicitly ---
 
 func TestSigningRejectsEmptySecret(t *testing.T) {
 	if _, err := SignRawQuery(nil, "timestamp=1"); !errors.Is(err, ErrEmptySecret) {
@@ -232,7 +232,7 @@ func TestSigningValidation(t *testing.T) {
 	}
 }
 
-// --- C. Timestamp helper: injected clock, milliseconds ---
+// --- Timestamp helper: injected clock, milliseconds ---
 
 func TestSignedClockTimestampMillis(t *testing.T) {
 	at := time.Unix(1700000000, 500*int64(time.Millisecond)) // .500s → x500 ms
@@ -246,7 +246,7 @@ func TestSignedClockTimestampMillis(t *testing.T) {
 	}
 }
 
-// --- C. Server-time offset adjusts the timestamp deterministically ---
+// --- Server-time offset adjusts the timestamp deterministically ---
 
 func TestSignedClockOffset(t *testing.T) {
 	at := time.Unix(1700000000, 0)
@@ -269,12 +269,7 @@ func TestSignedClockOffset(t *testing.T) {
 	}
 }
 
-// --- E / runtime boundary. Pure helpers existing must NOT relax fail-closed ---
-
-// TestSignedRuntimePathStillFailsClosed asserts that adding pure signing helpers
-// did not change Client.Do: a Signed spec is still rejected with
-// ErrSigningNotImplemented and a Mutation spec with ErrMutationNotSupported,
-// without issuing any HTTP request.
+// Client.Do rejects signed and mutating requests before sending data.
 func TestSignedRuntimePathStillFailsClosed(t *testing.T) {
 	calls := 0
 	c := clientWith(func(*http.Request) (*http.Response, error) {
@@ -303,9 +298,7 @@ func TestSignedRuntimePathStillFailsClosed(t *testing.T) {
 	}
 }
 
-// === Signing-helper follow-up cases ===
-
-// --- follow-up 1: duplicate-value url.Values signs deterministically ---
+// --- duplicate-value url.Values signs deterministically ---
 
 func TestPrepareSignedQueryDuplicateValuesDeterministic(t *testing.T) {
 	secret := []byte("fake-secret-value")
@@ -349,7 +342,7 @@ func TestPrepareSignedQueryDuplicateValuesDeterministic(t *testing.T) {
 	}
 }
 
-// --- follow-up 2: SignHMACSHA256 is the raw primitive — it does NOT validate.
+// --- SignHMACSHA256 is the raw primitive — it does NOT validate.
 // Empty secret and/or empty payload still produce a deterministic 64-hex digest;
 // rejection of those inputs is the higher-level helpers' job, not the
 // primitive's. This makes that boundary explicit. ---
@@ -379,7 +372,7 @@ func TestSignHMACSHA256EmptyInputsAreExplicit(t *testing.T) {
 	}
 }
 
-// --- follow-up 4: fractional recvWindow durations truncate to whole
+// --- fractional recvWindow durations truncate to whole
 // milliseconds, deterministically, and never silently become 0 ---
 
 func TestPrepareSignedQueryFractionalRecvWindowTruncates(t *testing.T) {

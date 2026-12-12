@@ -31,10 +31,10 @@ func TestNewRejectsSuspiciousMessageAndMalformedBody(t *testing.T) {
 	}
 }
 
-func TestTextStripsLegacyBodyAndSensitiveMaterial(t *testing.T) {
+func TestTextStripsBodyAndSensitiveMaterial(t *testing.T) {
 	got := Text(`okx private status=401 body={"apiKey":"KEY_VALUE"}`)
 	if got != "okx private status=401 reason=private_response_redacted" {
-		t.Fatalf("legacy body sanitizer = %q", got)
+		t.Fatalf("body sanitizer = %q", got)
 	}
 	if Text("short safe error") != "short safe error" {
 		t.Fatal("ordinary safe errors must remain useful")

@@ -1,53 +1,96 @@
 # crosscarry-lab
 
-> **6개 거래소의 실시간 시세·계정 상태를 별도 DB 없이 Redis 공유 스냅샷으로 통합하고, 차익·신규 상장·헤지 거래를 실행하는 Go 자동매매 백엔드**
+6개 거래소의 시세와 계정 상태를 수집하고 차익·신규 상장·헤지 거래를 처리하는 Go 백엔드입니다.
 
 `2026.03 – 2026.08` · `1인 설계·개발` · `Go` · `Redis` · `WebSocket` · `Next.js` · `TypeScript`
 
-따로 운영하던 자동매매 봇(차익·상장·헤지·펀딩)을 하나의 Go 서버로 통합한 프로젝트입니다.  
-**별도 RDB 없이** 거래소 Polling과 WebSocket 데이터를 모두 **Redis 공유 스냅샷**에 적재하고, 백엔드 전략 판정과 웹 대시보드가 이 스냅샷을 다시 받아 처리합니다. 스냅샷만으로 부족한 주문 직전 확인 등 예외 경로만 화이트리스트로 허용된 직접 API 조회를 사용합니다.
+각각 운영하던 봇을 한 서버로 합치면서 같은 계정의 중복 조회와 API 한도 경합이 발생했습니다. 외부 요청을 공유하고, 조회 도중 들어오는 이벤트를 병합하며, 장애가 발생한 범위에만 요청 제한을 적용하도록 설계했습니다.
 
-> **공개 범위 안내** — Redis 중심 시스템 아키텍처, 실제 로컬 서버 실행 UI 화면(개인 잔고·예산·계정 해시 마스킹), 주요 거래 기능과 핵심 백엔드 문제 해결 구조를 공개합니다. 실제 전략 파라미터, API 키, 계정 자격 증명, 운영 코드는 포함하지 않습니다.
+**공개 범위** · 운영 코드에서 핵심 로직을 추출하고 일부 타입과 인터페이스를 독립적으로 검증할 수 있게 정리했습니다. Go 표준 라이브러리만 사용하며 거래소 키나 Redis 없이 테스트할 수 있습니다. 전체 운영 서버, 매매 전략과 설정, 대시보드 소스는 비공개입니다.
 
----
+[시스템 구조](docs/architecture.md) · [Go 벤치마크](docs/benchmarks.md) · [추가 구현 도식](docs/implementation.md) · [화면 시연](#서비스-시연)
 
-## 한눈에 보는 시스템 구조 (Redis 공유 스냅샷 중심 · 별도 DB 없음)
+## 핵심 문제와 구현
 
-![crosscarry-lab Redis 스냅샷 중심 아키텍처 및 데이터 흐름](assets/diagrams/system-architecture.gif)
+### 1. 세 호출자가 하나의 조회를 기다리다 첫 호출자가 취소되면?
 
-| 단계 | 구성 요소 | 핵심 설계 포인트 |
+![A의 대기가 끝나도 공유 조회는 계속되며 B와 C는 결과를 받는다](assets/topics/shared-request.png)
+
+같은 계정과 조회 범위에서 작업 하나를 공유합니다. 각 호출자의 대기 시간은 따로 관리하고 마지막 대기자가 떠나면 조회를 취소합니다.
+
+[애니메이션과 취소 규칙](docs/troubleshooting/request-coalescing.md) · [구현](internal/platform/sharedrequest/owner.go) · [테스트](internal/platform/sharedrequest/owner_test.go)
+
+### 2. REST 조회 도중 취소한 주문이 다시 나타나는 문제
+
+![조회 중 수신한 취소 이벤트를 보관하고 REST 목록을 교체한 뒤 재적용한다](assets/topics/snapshot-replay.png)
+
+조회를 시작하기 전에 버퍼를 열고 조회 중 들어온 변경을 순서대로 반영합니다. 재연결 뒤 이전 소켓에서 도착한 변경은 연결 세대 번호로 구분합니다.
+
+[실패 사례와 재연결 도식](docs/troubleshooting/websocket-consistency.md) · [병합](internal/hedge/openorders/projection.go) · [연결 세대](internal/hedge/openorders/stream.go) · [병합 테스트](internal/hedge/openorders/projection_test.go) · [재연결 테스트](internal/hedge/openorders/stream_test.go)
+
+### 3. 여러 계정의 API 호출 한도를 확보하다 중간에 실패하면?
+
+![계정 C에서 거절되면 B와 A의 미사용 예약을 역순으로 반환한다](assets/topics/budget.png)
+
+각 계정의 전체 한도와 엔드포인트 한도를 함께 확인합니다. 여러 계정을 묶을 때는 정해진 순서로 예약하고 실패하면 앞서 확보한 용량을 돌려줍니다.
+
+[예약과 취소 사례](docs/troubleshooting/request-budget.md) · [계정별 예약](internal/platform/privatebudget/owner.go) · [다중 예약](internal/platform/privatebudget/group.go) · [테스트](internal/platform/privatebudget/group_test.go)
+
+### 4. 장애 전에 보낸 요청이 뒤늦게 성공하면 복구된 걸까?
+
+![장애와 추가 제한 신호를 기준으로 A와 B의 성공을 제외하고 C의 성공만 복구로 판단한다](assets/topics/cooldown.png)
+
+요청을 시작할 때 장애 세대, 요청 순번, 시작 시각을 기록합니다. 마지막 제한 신호와 재시도 기한을 확인한 뒤 복구 알림을 한 번만 발행합니다.
+
+[복구 판정과 알림 순서](docs/troubleshooting/cooldown-recovery.md) · [구현](internal/platform/exchange/cooldown/lifecycle.go) · [테스트](internal/platform/exchange/cooldown/lifecycle_test.go)
+
+## 로컬 검증
+
+[Go 1.25 이상](go.mod)에서 저장소 루트를 기준으로 실행합니다. 첫 명령은 위 네 사례의 패키지를 대상으로 합니다.
+
+```bash
+go test -count=1 ./internal/platform/{sharedrequest,privatebudget,exchange/cooldown} ./internal/hedge/openorders
+go build ./...
+go vet ./...
+go test -race -count=1 ./...
+```
+
+첫 명령은 Bash의 중괄호 확장을 사용합니다. 전체 테스트는 로컬 HTTP 테스트 서버를 열 수 있어야 하며 Linux에서 Race Detector 실행에는 CGO와 C 컴파일러가 필요합니다.
+
+[GitHub Actions 설정](.github/workflows/ci.yml) · [벤치마크 방법과 측정 결과](docs/benchmarks.md) · [Go 패키지 의존성 검사](internal/archguard/dependency_test.go)
+
+## 운영 시스템 구조
+
+![운영 서버의 수집기와 공유 스냅샷 흐름](assets/diagrams/system-architecture.gif)
+
+Upbit·Bithumb·Binance·Bybit·OKX·Hyperliquid의 데이터를 Go 서버에서 수집합니다. Redis는 시세 스냅샷과 슬롯 상태를 공유하고, Go 메모리는 진행 중인 요청과 미체결 목록을 관리합니다. 실행 이력과 진단 기록은 JSONL 파일에 남깁니다.
+
+[전체 구조](docs/architecture.md) · [응답 유실과 재기동](docs/adr/001-intentional-non-recovery-and-fail-closed.md) · [API 호출 한도와 쿨다운](docs/adr/002-transport-rate-limit-and-cooldown-architecture.md) · [Redis와 메모리의 역할](docs/adr/003-snapshot-design.md)
+
+### 추가 구현 사례
+
+[다섯 가지 구현을 그림으로 보기](docs/implementation.md)
+
+| 구현 | 확인할 내용 | 검증 |
 |---|---|---|
-| **1. 단일 수집기** | 6개 거래소(Upbit · Bithumb · Binance · Bybit · OKX · Hyperliquid) | 데이터별 단일 폴러·공유 WS·Private WS로 수집해 중앙 Rate Limiter·쿨다운 통제 |
-| **2. Redis 공유 스냅샷** | **별도 DB 없음** — 시세·WS·계정·상장 5슬롯·실행 리스 단일 저장 | Polling과 WS 데이터를 모두 Redis에 올려 모든 소비자가 동일한 기준 상태를 읽도록 고정 |
-| **3. 판단 · 실행 · UI** | 전략 순수 계산 · 주문 실행 · Next.js 대시보드 (서버 WS 중계) | **대부분의 판단은 Redis 스냅샷 기준**으로 수행, 추가 확인이 필요한 주문 경로만 화이트리스트 직접 API 조회 허용 |
-| **4. 구조 강제** | 코드 정적 검사 (`archguard`) · JSONL 파일 원장 | 허용 목록 밖의 직접 API 호출·중복 폴러·브라우저 직접 거래소 연결을 테스트 단계에서 차단 |
+| [호출 한도](internal/platform/ratelimit/owner.go) | 엔드포인트 한도와 거래소 전체 한도를 동시에 확보 | [경합 테스트](internal/platform/ratelimit/owner_test.go) |
+| [제한 범위](internal/platform/exchange/scopelimiter/scopelimiter.go) | 계정의 주문 제한과 IP 제한을 구분 | [계정 격리 테스트](internal/platform/exchange/scopelimiter/scopelimiter_test.go) |
+| [서버 시각 동기화](internal/platform/exchange/binance/servertime.go) | 시각 차이를 캐시하고 응답이 지나치게 느린 표본을 제외 | [지연·실패 테스트](internal/platform/exchange/binance/servertime_test.go) |
+| [오류 정제](internal/platform/privateerror/privateerror.go) | 인증 정보와 원문 응답이 로그에 남지 않도록 정제 | [오류 노출 테스트](internal/platform/privateerror/privateerror_test.go) |
+| [원장 직렬화](internal/hedge/ledger/canonical.go) | 허용한 JSON 자료형의 직렬화 순서를 고정하고 부동소수점 입력을 거절 | [직렬화 테스트](internal/hedge/ledger/canonical_test.go) |
 
----
+## 서비스 시연
 
-## 어떤 거래를 하고, 어떤 화면이 있는가
+로컬 Go 서버와 Next.js 대시보드에서 녹화한 화면입니다. 개인 잔고·예산·계정 해시는 가렸습니다.
 
-### 지원하는 거래 방식
+![시세 비교, 계정 상태, 헤지 추적 및 신규 상장 화면](assets/crosscarry-ui-walkthrough.gif)
 
-| 거래 영역 | 동작 방식 | 조작 화면 / 슬롯 |
-|---|---|---|
-| **차익 거래 자동화** | 국내(Upbit·Bithumb)와 해외 거래소 간 프리미엄을 백엔드에서 자동으로 감시·판단해 차익 거래를 실행합니다. | 별도 조작 화면 없이 백엔드 자동 실행 · **Listing과 5개 슬롯 공유** |
-| **Listing (신규 상장 자동 헤징)** | **Upbit·Bithumb 공지를 크롤링**해 신규 상장을 자동 감지하고 `Listing` 화면에 표시합니다. 감지 시 설정된 예산·조건에 따라 **Binance·Bybit에서 자동으로 헤지 포지션(현물 매수 + 선물 매도)을 열고 실행**합니다. | `Listing` 화면에서 공지 모니터·예산·스위치·5슬롯 제어 *(재기동 시 신규 진입 자동 OFF)* |
-| **Hedge (선택 페어 실시간 헤지 운용)** | 운영자가 원하는 코인과 현물·선물 거래소 조합(예: `BTC` · Binance 현물 / Bybit 선물)을 선택해 **추적 시작**하면, 양쪽 오더북과 실시간 현선 갭을 보며 **목표 갭 예약 주문·지정가·수동 양다리 진입/청산·수량 정렬**을 수행합니다. | `Hedge` 화면에서 페어별 추적·예약·수동 실행 및 미체결 주문 관리 |
-| **Overview & Account 관측** | 6개 거래소의 실시간 시세·차익·현선/현현 갭·펀딩비 차이와 거래소별 입출금 네트워크, 계정 잔고·포지션 상태를 통합 모니터링합니다. | `Overview`(비교 보드·자산 상세·System Feed) 및 `Account & Slots` 모달 |
-
----
-
-### 실제 화면 워크스루 (UI Walkthrough · 1920×1080)
-
-로컬 Go 서버와 Next.js 대시보드를 실행해 `1920×1080` 해상도로 직접 녹화한 화면입니다. *(개인 계좌 잔고·예산·계정 해시만 마스킹 처리)*
-
-![crosscarry-lab 대시보드 주요 기능 시연](assets/crosscarry-ui-walkthrough.gif)
-
-- **1. Overview 비교 보드**: 6개 거래소 1,787개 자산의 차익·현선 갭·현현 갭·펀딩비 차이를 Redis 공유 스냅샷 기준으로 비교·정렬하고, 우측 **System Feed**에서 실시간 서버 이벤트를 확인합니다.
-- **2. Overview 자산 상세 (`BTC`)**: 특정 코인의 `상세`를 열면 6개 거래소의 현물·선물·마진 지원 여부, 조합별 갭 수치, 거래소별 입출금 네트워크 활성화 상태를 자세히 볼 수 있습니다.
-- **3. Hedge 실시간 추적 (`BTC` · Binance 현물 / Bybit 선물)**: 코인과 현물·선물 거래소를 골라 추적을 시작하면 양쪽 실시간 오더북, 현재 현선 갭, 갭 계산기, 예약 주문·수동 주문·수량 정렬 패널이 즉시 연동됩니다.
-- **4. Account & Slots**: 10/10 거래소 계정 스코프의 잔고·포지션·조회 상태(`정상/지연/오류`)와 공유 슬롯 점유 현황을 한눈에 확인합니다.
-- **5. Listing 실행 제어**: Upbit·Bithumb 공지 모니터 상태, 최대 진입 예산, 신규 상장 진입 스위치(Binance·Bybit), 차익·상장이 공유하는 **5개 슬롯** 상태를 제어합니다.
+| 기능 | 화면에서 확인할 수 있는 동작 |
+|---|---|
+| Overview | 6개 거래소의 가격 차이, 현물·선물 가격 차이, 펀딩비와 입출금 가능 여부를 비교합니다. 펀딩비 조회는 유지하고 펀딩 전략 자동 실행은 비활성화했습니다. |
+| Account & Slots | 잔고와 포지션, 현재 조회 상태, 차익·상장 기능이 공유하는 5개 슬롯의 점유 현황을 표시합니다. |
+| Listing | Upbit·Bithumb 공지에서 신규 상장을 감지하고 Binance·Bybit 자동 헤지 설정을 관리합니다. 재기동 시 신규 진입은 꺼집니다. |
+| Hedge | 선택한 현물·선물 거래소의 호가와 가격 차이를 추적하고 예약 주문과 미체결 주문을 관리합니다. |
 
 <details>
 <summary><strong>화면별 1920×1080 고해상도 스크린샷 펼쳐보기 (5장)</strong></summary>
@@ -68,89 +111,3 @@
 ![Listing 제어](assets/screenshots/listing.png)
 
 </details>
-
----
-
-## 핵심 기술 문제 해결
-
-### 1. API·WS 호출 통합과 공유 계정 상태 신뢰성 확보
-
-![API·WS 호출 통합 및 공유 계정 상태 분리](assets/diagrams/shared-account-owner.png)
-
-- **문제**
-  - 여러 봇을 합치고 기능을 추가·삭제하는 과정에서 곳곳이 거래소 API와 WS를 개별 호출해 호출 중복과 Rate Limit 초과가 반복됨
-  - 화면과 전략마다 잔고를 따로 조회하거나 다른 필드를 읽어 가용 금액이 어긋나고, API 실패·필드 누락이 실제 수량 `0`으로 오인되어 잘못된 진입·청산 위험이 존재
-- **해결**
-  - **단일 수집기 & Redis 스냅샷 + 화이트리스트 정적 검사**: 시세·계정 폴링과 WS 연결을 데이터별 단일 수집기로 통합해 Redis 공유 스냅샷에 적재하고, Rate Limiter·쿨다운을 중앙 관리. 스냅샷만으로 부족한 주문 중 직접 조회만 파일 단위 화이트리스트로 허용하고, 허용 목록 밖의 서명 API 호출·중복 폴러·임의 WS 생성은 **코드 정적 검사**로 차단
-  - **추가 폴링 없는 공유 스냅샷**: 기존 폴링 응답을 공유 스냅샷 보드로 배포하고 동시 강제 갱신은 하나로 병합. 요청 시작 시각을 비교해 늦게 도착한 옛 응답을 무시
-  - **값과 조회 상태 분리**: 직전 정상값과 현재 조회 상태(`정상 / 오류 / 장애 / 미확인`)를 분리해 계산 불가 필드는 절대 `0`으로 치환하지 않고 신규 진입 차단
-
-| 조회 상황 | 상태 표현 | 처리 기준 |
-|---|---|---|
-| **정상 조회 / 수량 0** | 정상 · 확인된 0 | 실제 보유 없음으로 확정해 정상 처리 |
-| **일시 조회 실패** | 오류 + 직전 정상값 유지 | 화면은 직전 값 표시, 신규 진입은 보수적 중단 |
-| **장기 지연 + 실패** | 장애 상태로 격상 | API 키 만료 같은 장애가 단순 지연으로 숨지 않게 구분 |
-| **필드 누락 · 미지원** | 미확인 (빈 값) | `0`으로 치환하지 않고 신규 진입 차단 |
-
-> IP 쿨다운은 신규 요청과 재연결에만 적용하고, 이미 열린 WebSocket의 heartbeat는 유지해 정상 연결이 끊기는 부작용을 막았습니다.
-
----
-
-### 2. WS–API 하이브리드 미체결 주문 정합성 동기화
-
-![WS-API 하이브리드 미체결 주문 정합성 동기화](assets/diagrams/ws-api-reconciliation.png)
-
-- **문제**
-  - 종목별 30초 API 폴링은 주문 반영이 느리고, WS 이벤트마다 API를 재호출하면 체결 집중 시 Rate Limit을 초과
-  - WS만 쓰면 서버 기동 시 기존 주문 목록이 없고 재연결 중 누락된 이벤트를 복구할 수 없으며, API 조회 도중 도착한 WS 이벤트 유실이나 늦은 과거 응답으로 취소·체결 주문이 되살아나는 순서 역전 위험이 존재
-- **해결**
-  - **계정 단위 하이브리드 (`O(1)`)**: 종목별이 아닌 계정당 단일 미체결 주문 관리자로 통합. 평소 변경은 Private WS로 즉시 반영하고, HTTP API 전체 조회는 기동·재연결·60초 보정·주문 직전에만 호출
-  - **조회 중 WS 버퍼링**: API 조회 직전 임시 버퍼를 열어 조회 도중 도착한 WS 이벤트를 순서대로 보관하고, API 스냅샷 반영 직후 버퍼 이벤트를 재적용
-  - **역전·재등장 차단**: 거래소 시계 오차를 배제하기 위해 **로컬 수신 시각**만 비교해 최신 WS 상태를 우선하고, **종료 주문 기록**으로 과거 패킷에 의한 취소·체결 주문 재등장을 차단
-  - **거래소별 예외 방어**: Binance 대소문자 JSON 키 충돌(`o`/`O`) 코드 정적 검사 차단, Bybit 현물·선물 동일 심볼 구분, WS 미지원 거래소의 API 조회 상태 분리 처리
-
----
-
-### 3. 주문 응답 불확실성 통제 & 안전 재기동 설계
-
-![주문 응답 3상태 및 안전 재기동 설계](assets/diagrams/order-safety-boundary.png)
-
-- **주문 결과 3상태 분리**: 주문 요청 결과를 `미전송` / `전송 확정` / `결과 미확인`으로만 분류합니다. 타임아웃이나 응답 유실(`결과 미확인`) 위에 자동 재전송이나 자동 반대 청산을 하지 않고, 확정 전까지 해당 세션의 신규 주문을 차단합니다.
-- **안전 재기동 기본값**: 서버 재시작 시 신규 상장 진입 스위치는 항상 강제 `OFF`로 착지하고 헤지 추적 세션은 복원하지 않습니다. 운영자가 상태를 확인하고 명시적으로 켤 때만 실행이 재개됩니다.
-- **최소 수량 미만 잔여 보존**: 두 거래소의 주문 단위 차이로 남는 잔여 수량을 `0`으로 반올림하지 않고 원가·기원과 함께 보존해 장부와 실제 거래소 보유 간 차이를 감추지 않습니다.
-- **관측 계층 포함 관계**: `Discord 알림 ⊂ System Feed ⊂ 구조화 로그` 관계를 유지해 오류가 조용히 묻혀 '정상'으로 오인되는 상황을 막았습니다.
-
----
-
-## 실행 가능한 핵심 백엔드 코어 (Zero-Dependency Go)
-
-실제 매매 전략 파라미터와 거래소 키는 제외하고, 다중 거래소 동시 실행을 지탱하는
-핵심 시스템 엔지니어링 패키지와 레이스 테스트를 공개합니다.
-
-- `internal/platform/exchange/binance`: HTTP 메서드(GET/POST/DELETE) 공통 전송 경계 쿨다운, 비차단 원자적 서버 시각 캐시(`ServerTimeSync`), `-1015` 계정 주문 한도 분리, HMAC 서명 및 8개 테스트 스위트
-- `internal/platform/ratelimit`: 엔드포인트 + 거래소 합산 이중 풀 원자적 예약 및 동적 용량 갱신
-- `internal/platform/privatebudget`: 단일 액터 기반 다중 레그 주문 예산 번들 예약(`ReserveBundle`)
-- `internal/platform/exchange/scopelimiter`: 거래소별 한도 축(IP·계정·UID·주소) 분리 유한 쿨다운
-- `internal/platform/exchange/cooldown`: 단조 증가 유한 쿨다운, 라이프사이클 추적 및 배타적 진입 게이트
-- `internal/platform/privateerror`: 거래소 서명 에러 시크릿/원문 정제(Redaction)
-- `internal/hedge/ledger`: RFC 8785(JCS) 정규 직렬화 및 부동소수점 금지 검증
-- `docs/adr/`: 의도적 비복원·Fail-Closed 원칙(ADR-001) 및 전송·레이트 리밋·쿨다운 설계(ADR-002)
-
-```bash
-go test -race -count=1 ./...
-```
-
-## 기술 스택
-
-| 영역 | 기술 | 선택 이유 |
-|---|---|---|
-| **Backend** | Go, WebSocket, HTTP API | 6개 거래소의 동시 시세 수집·상태 동기화·주문 실행을 단일 바이너리와 고루틴으로 제어 |
-| **State / Storage** | Redis (별도 DB 없음), JSONL 파일 원장 | Polling·WS 스냅샷의 중심 저장소, 상장·차익 공유 5슬롯 제어·실행 리스 관리 및 주문 이력 영속화 |
-| **Frontend** | Next.js, TypeScript | 백엔드 중계 스냅샷을 계산 없이 그대로 표시하는 운영 대시보드 |
-| **Quality Guard** | 코드 정적 검사 (`archguard`) | 패키지 의존 방향·API 호출 화이트리스트·브라우저 직접 WS 차단을 테스트 단계에서 자동 강제 |
-
----
-
-## 상세 문서
-
-- [아키텍처 상세](docs/architecture.md) — Redis 스냅샷 중심 흐름, 4개 계층 경계, 코드 정적 검사 규칙, 저장 계층 및 재기동 정책

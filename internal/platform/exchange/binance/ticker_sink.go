@@ -1,14 +1,7 @@
 package binance
 
-// The additive book-ticker sink seam.
-//
-// The two public-market fetchers (FetchBinanceSpotOrderBooks /
-// FetchBinanceFuturesOrderBooks) already download the FULL all-symbol
-// bookTicker dump every 500ms and then filter it down to the KR-paired bases.
-// When a sink is set, each fetch additionally hands over ONE full unfiltered
-// map (all symbols, bid/ask + bidQty/askQty) — at ZERO extra HTTP cost. The
-// filtered outputs, error paths, and returned maps are unchanged; a nil sink
-// preserves the existing behavior.
+// A ticker sink receives the complete snapshot from an existing market
+// data fetch. It lets other consumers reuse the response before filtering.
 //
 // Full-map row rules (deterministic):
 //   - ALL symbols are included (no USDT/KR filtering); keys are the full
@@ -19,13 +12,8 @@ package binance
 //   - fetchedAtMs = the fetcher's existing PRE-request startTime (the same
 //     value stamped on every filtered row's Time field).
 //
-// Race-safety: the Client struct has no mutex and the spot+futures fetchers
-// run CONCURRENTLY from the engine's pollPublic goroutines, so the sink is
-// stored in an atomic pointer and read ONCE per fetch.
-//
-// Sink contract: the sink must not block and must do no I/O inline — the
-// production sink performs only the marketdata Store mutex swap (the Redis
-// write happens on the marketdata writer goroutine, never on the fetch path).
+// Spot and futures fetchers can run concurrently. Each fetch loads
+// the sink once. Callbacks must avoid blocking I/O.
 
 // BookTickerEntry is one symbol's parsed top-of-book row in the full
 // unfiltered map handed to a BookTickerSink.

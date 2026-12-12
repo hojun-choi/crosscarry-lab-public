@@ -1,18 +1,8 @@
+// Package ledger provides deterministic JSON serialization and hashing.
+// The supported RFC 8785 subset uses ASCII object keys, decimal strings
+// for quantities and prices, and integers in the safe range ±(2^53−1).
+// Floating-point values are rejected to prevent lossy rounding.
 package ledger
-
-// canonical.go — 정규 JSON 직렬화와 해시. 패키지 설명은 doc.go 참고.
-//
-// The plan pins RFC 8785 (JSON Canonicalization Scheme) as the canonical
-// serialization. Full JCS number canonicalization is the ES6
-// Number::toString algorithm over IEEE-754 doubles — a rule this ledger
-// sidesteps STRUCTURALLY: floating-point values are FORBIDDEN in ledger
-// payloads (quantities/prices travel as decimal strings; counters as
-// integers within the 2^53-1 safe range). Over that value domain —
-// ASCII-keyed objects, strings, safe integers, booleans, null, arrays — the
-// encoding below (sorted keys, minimal JSON string escaping, plain base-10
-// integers, no insignificant whitespace) is exactly the RFC 8785 output.
-// Any value outside the domain fails closed rather than canonicalizing
-// approximately.
 
 import (
 	"bytes"

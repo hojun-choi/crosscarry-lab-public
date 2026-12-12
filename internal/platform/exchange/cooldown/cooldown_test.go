@@ -184,7 +184,7 @@ func TestOwnerScopesExclusivityAndIndependence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("different scopes must coexist: %v", err)
 	}
-	releasePrivate, err := scopes.Acquire(ScopeBithumbPrivateAccount, "kimchi-private-poll")
+	releasePrivate, err := scopes.Acquire(ScopeBithumbPrivateAccount, "account-poll")
 	if err != nil {
 		t.Fatalf("private scope must coexist: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestOwnerScopesExclusivityAndIndependence(t *testing.T) {
 	if holder, held := scopes.Holder(ScopeBithumbPublicMarketdata); !held || holder != "strategy-public-tick" {
 		t.Fatal("unrelated owner must be unaffected by another scope's release")
 	}
-	if holder, held := scopes.Holder(ScopeBithumbPrivateAccount); !held || holder != "kimchi-private-poll" {
+	if holder, held := scopes.Holder(ScopeBithumbPrivateAccount); !held || holder != "account-poll" {
 		t.Fatal("private owner must be unaffected")
 	}
 	// Ownership is re-acquirable after release (it is ownership, not cooldown).

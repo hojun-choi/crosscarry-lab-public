@@ -10,20 +10,20 @@ import (
 
 func TestOwnerReservationSharesOneAggregateWithOrdinaryTraffic(t *testing.T) {
 	owner := NewOwner(OwnerConfig{AggregateCapacity: 2, AggregateWindow: time.Minute})
-	release, err := owner.Reserve(t.Context(), "r12-command", 1)
+	release, err := owner.Reserve(t.Context(), "command", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if err := owner.Admit(t.Context(), "r11-public", 1); err != nil {
+	if err := owner.Admit(t.Context(), "public-read", 1); err != nil {
 		t.Fatal(err)
 	}
 	blocked, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if err := owner.Admit(blocked, "r11-public", 1); !errors.Is(err, context.DeadlineExceeded) {
+	if err := owner.Admit(blocked, "public-read", 1); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("combined/pool admitted above capacity: %v", err)
 	}
-	if err := owner.AdmitReserved(t.Context(), "r12-private", 1, "r12-command"); err != nil {
+	if err := owner.AdmitReserved(t.Context(), "account-read", 1, "command"); err != nil {
 		t.Fatalf("secured token must remain usable: %v", err)
 	}
 }
@@ -35,7 +35,7 @@ func TestOwnerReleaseReturnsAnUnusedSharedHeadroomHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	if err := owner.Admit(t.Context(), "r11-public", 1); err != nil {
+	if err := owner.Admit(t.Context(), "public-read", 1); err != nil {
 		t.Fatalf("unused shared hold was not returned: %v", err)
 	}
 }
@@ -48,10 +48,10 @@ func TestOwnerLiveCapacityShrinkInvalidatesUnsafeCommandHold(t *testing.T) {
 	}
 	defer release()
 	owner.SetAggregateCapacity(4)
-	if err := owner.AdmitReserved(t.Context(), "r12-private", 1, "before-live-shrink"); !errors.Is(err, ErrReservationMiss) {
+	if err := owner.AdmitReserved(t.Context(), "account-read", 1, "before-live-shrink"); !errors.Is(err, ErrReservationMiss) {
 		t.Fatalf("reservation survived an unsafe live shrink: %v", err)
 	}
-	if err := owner.Admit(t.Context(), "r11-public", 4); err != nil {
+	if err := owner.Admit(t.Context(), "public-read", 4); err != nil {
 		t.Fatalf("invalidated hold was not returned to the shared pool: %v", err)
 	}
 }
@@ -111,7 +111,7 @@ func TestCooldownErrorClassificationContract(t *testing.T) {
 		t.Fatalf("typed fields mismatch: %+v", typed)
 	}
 	if !errors.Is(err, sentinel) {
-		t.Fatal("errors.Is must keep matching the venue sentinel through CooldownError (backward compat)")
+		t.Fatal("errors.Is must keep matching the venue sentinel through CooldownError")
 	}
 	if !errors.Is(err, cause) {
 		t.Fatal("errors.Is must reach the original triggering cause through CooldownError")

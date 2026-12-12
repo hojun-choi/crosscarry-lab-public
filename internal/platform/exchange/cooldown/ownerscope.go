@@ -13,10 +13,7 @@ import (
 // rejected); owners of DIFFERENT scopes coexist and stop independently; one
 // owner's release frees only its own scope.
 //
-// Production acquirers (wired in internal/app): the Bithumb notice monitor
-// (ScopeBithumbNoticeFeed), the shared strategy-public-tick owner
-// (ScopeBithumbPublicMarketdata), and the signed kimchi private/execution
-// caller set (ScopeBithumbPrivateAccount).
+// Notice polling, market data and authenticated requests use separate scopes.
 
 // Bithumb owner scopes. The registry is venue-generic (scopes are plain
 // typed strings), but Bithumb is the only venue with multiple concurrent

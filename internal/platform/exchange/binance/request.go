@@ -146,9 +146,7 @@ type Config struct {
 	// event-silent.
 	Lifecycle *cooldown.LifecycleOwner
 
-	// APIKey / APISecret are the Binance credentials (crosscarry env names
-	// BINANCE_API_KEY / BINANCE_API_SECRET, sourced by the caller from
-	// internal/config — this package never reads env). Required for signed calls.
+	// Signed calls require credentials supplied by the caller.
 	APIKey    string
 	APISecret string
 	// ServerTime is the background-refreshed server-time offset cache. Signed calls
@@ -250,12 +248,7 @@ func (c *Client) Do(ctx context.Context, spec RequestSpec) (*Result, error) {
 	if spec.Signed {
 		return nil, ErrSigningNotImplemented
 	}
-	// Do is the transport used by ServerTimeSync. Production App composition
-	// injects the same venue/IP-wide owner used by PublicCall, funding,
-	// metadata, REST admission, and selected-books. Check it before building or
-	// issuing the request so periodic /time refreshes cannot bypass an active
-	// Binance ban. A nil owner preserves isolated non-App helper compatibility;
-	// production composition is frozen to inject one.
+	// Periodic server-time refreshes share the venue limit.
 	if err := c.checkSharedCooldown(); err != nil {
 		return nil, err
 	}

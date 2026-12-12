@@ -10,22 +10,8 @@ import (
 	"time"
 )
 
-// PURE Binance signed-request preparation helpers. This file provides the
-// deterministic signing / server-time pieces as a neutral leaf component:
-//
-//   - It computes HMAC-SHA256 signatures, builds the canonical pre-signature
-//     query payload, and represents the signed-request timestamp / recvWindow /
-//     server-time offset — as DATA the caller will eventually act on, not as
-//     runtime behavior this package performs itself.
-//   - It imports only the standard library (crypto/time/url). It does NOT import
-//     app, runtime, Redis, server, or env/config code.
-//   - It performs NO I/O: no network call, no Binance server-time (/api/v3/time,
-//     /fapi/v1/time) call, no `.env` read, no process-environment read, no
-//     credential-file read. The signing secret is ALWAYS an explicit argument;
-//     it is never sourced implicitly.
-//   - It does NOT relax the runtime fail-closed boundary. Client.Do / DoJSON
-//     still reject a Signed spec with ErrSigningNotImplemented (request.go) and a
-//     Mutation spec with ErrMutationNotSupported.
+// Signing uses explicit credentials and an injected timestamp. These
+// helpers build the payload in memory and perform no network or file I/O.
 //
 // Design note (server-time): a signed request must carry a `timestamp` within
 // recvWindow of Binance server time. SignedClock does not perform the sync itself;
@@ -197,9 +183,9 @@ func recvWindowMillis(d time.Duration) (int64, error) {
 func cloneValues(in url.Values) url.Values {
 	out := make(url.Values, len(in)+2)
 	for k, vs := range in {
-		cp := make([]string, len(vs))
-		copy(cp, vs)
-		out[k] = cp
+		values := make([]string, len(vs))
+		copy(values, vs)
+		out[k] = values
 	}
 	return out
 }
